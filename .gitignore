@@ -1,0 +1,5 @@
+/build/
+/gtirb-build*/
+/tmp-small/
+/*.log
+/*.csv
