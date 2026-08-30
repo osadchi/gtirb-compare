@@ -426,41 +426,20 @@ std::optional<uint64_t> nameAddress(const std::string& Name) {
   return Value;
 }
 
-std::optional<uint64_t> hexSuffix(std::string_view Name,
-                                  std::string_view Prefix) {
-  if (Name.rfind(Prefix, 0) != 0)
-    return std::nullopt;
-  const std::string_view Digits = Name.substr(Prefix.size());
-  if (Digits.empty() ||
-      !std::all_of(Digits.begin(), Digits.end(), [](unsigned char Ch) {
-        return std::isxdigit(Ch) != 0;
-      }))
-    return std::nullopt;
-  uint64_t Value = 0;
-  for (char Ch : Digits) {
-    Value <<= 4;
-    if (Ch >= '0' && Ch <= '9') Value += Ch - '0';
-    else if (Ch >= 'a' && Ch <= 'f') Value += Ch - 'a' + 10;
-    else Value += Ch - 'A' + 10;
-  }
-  return Value;
-}
-
 std::optional<uint64_t>
 semanticSymbolAddress(const gtirb::Symbol* Symbol, uint64_t ImageBase) {
   if (!Symbol)
     return std::nullopt;
-  const std::string& Name = Symbol->getName();
-  if (Name == "__ImageBase")
-    return ImageBase;
-  if (auto Rva = hexSuffix(Name, "PD_"))
-    return ImageBase + *Rva;
-  for (std::string_view Prefix : {"FUN_", ".L_", "$L_", "loc_", "sub_"}) {
-    if (auto Address = hexSuffix(Name, Prefix))
-      return Address;
-  }
+  // Ignore-names must never manufacture an address from PD_<RVA>, FUN_<VA>,
+  // or another spelling. Doing so would hide a stale referent or AtEnd bit
+  // behind a plausible name. Symbol::getAddress() derives the address from
+  // the actual referent (including AtEnd) or the integral symbol payload.
   if (auto Address = Symbol->getAddress())
     return static_cast<uint64_t>(*Address);
+  // __ImageBase is the one ABI symbol whose value is carried by the module
+  // preferred address when the symbol has no integral/referent address.
+  if (Symbol->getName() == "__ImageBase")
+    return ImageBase;
   return std::nullopt;
 }
 
@@ -800,6 +779,7 @@ Counts collectFile(const fs::path& Path, const std::optional<Range>& Selected,
         if (IgnoreNames) {
           Json = "{\"module\":" + jsonEscape(ModuleName) +
                  ",\"target_va\":" + jsonOptional(SemanticVa) +
+                 ",\"at_end\":" + (Symbol.getAtEnd() ? "true" : "false") +
                  ",\"referent_kind\":" + ReferentKindJson +
                  ",\"referent_size\":" + jsonOptional(ReferentSize) +
                  ",\"referent_va\":" + jsonOptional(ReferentVa) + "}";
@@ -811,6 +791,7 @@ Counts collectFile(const fs::path& Path, const std::optional<Range>& Selected,
                  ",\"name\":" + jsonEscape(Name) +
                  ",\"name_delta\":" + jsonOptionalSigned(NameDelta) +
                  ",\"name_va\":" + jsonOptional(NameVa) +
+                 ",\"at_end\":" + (Symbol.getAtEnd() ? "true" : "false") +
                  ",\"referent_kind\":" + ReferentKindJson +
                  ",\"referent_size\":" + jsonOptional(ReferentSize) +
                  ",\"referent_va\":" + jsonOptional(ReferentVa) +
@@ -1229,7 +1210,8 @@ int main(int Argc, char** Argv) {
       Out << "generated: " << Opt.Generated.string() << '\n'
           << "reference: " << Opt.Reference.string() << '\n';
       if (Opt.IgnoreNames)
-        Out << "mode: ignore-names (symbol address/size/type; resolved symexpr values)\n";
+        Out << "mode: ignore-names (referent-derived symbol address/size/type; "
+               "resolved symexpr values)\n";
       if (Opt.Selected)
         Out << "range: " << hexAddress(Opt.Selected->Low) << '-'
             << hexAddress(Opt.Selected->High) << '\n';

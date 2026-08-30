@@ -14,7 +14,11 @@ gtirb-compare.exe generated.gtirb reference.gtirb --no-report
 
 Use `--ignore-names` when synthetic symbol spelling is not part of the
 contract. In this mode symbols are compared as a set of address, referent
-address, size, and code/data/proxy type tuples; aliases and alias multiplicity
-are ignored. Symbolic expressions retain their expression kind and attributes,
-but resolved symbol names are replaced by the numeric value of the expression.
+address, size, `AtEnd`, and code/data/proxy type tuples; aliases and alias
+multiplicity are ignored. Symbolic expressions retain their expression kind
+and attributes, but resolved symbol names are replaced by the numeric value of
+the expression.
+Addresses come from each symbol's real referent (including `AtEnd`) or integral
+value. Address-looking names such as `PD_<RVA>` and `FUN_<VA>` are never trusted
+as substitutes for that referent.
 Blocks remain byte-, address-, size-, and type-exact.
